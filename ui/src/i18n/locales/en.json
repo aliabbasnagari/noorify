@@ -457,7 +457,10 @@
     "play": "Play",
     "pause": "Pause",
     "next": "Next",
-    "seek": "Seek"
+    "seek": "Seek",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume"
   },
   "playlists": {
     "playlists": "Playlists",

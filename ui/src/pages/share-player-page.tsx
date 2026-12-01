@@ -6,6 +6,8 @@ import {
   Play,
   SkipBack,
   SkipForward,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -35,6 +37,8 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
+  const [volume, setVolume] = useState(100)
+  const [muted, setMuted] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
 
   const currentTrack = currentIndex >= 0 ? info.tracks[currentIndex] : null
@@ -45,6 +49,11 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
     audio.src = shareStreamUrl(currentTrack.id)
     void audio.play().catch(() => {})
   }, [currentTrack])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (audio) audio.volume = volume / 100
+  }, [volume])
 
   function playAt(index: number) {
     setCurrentIndex(index)
@@ -66,12 +75,17 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
     if (currentIndex > 0) playAt(currentIndex - 1)
   }
 
+  function toggleMute() {
+    setMuted((prev) => !prev)
+  }
+
   const canDownload = info.downloadable && config.enableDownloads
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <audio
         ref={audioRef}
+        muted={muted}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
@@ -205,6 +219,27 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
             <span className="w-9 shrink-0 text-xs text-muted-foreground tabular-nums">
               {formatDuration(duration)}
             </span>
+          </div>
+          <div className="mx-auto flex w-full max-w-2xl items-center justify-end gap-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={muted ? t('share.unmute') : t('share.mute')}
+              onClick={toggleMute}
+            >
+              {muted || volume === 0 ? <VolumeX /> : <Volume2 />}
+            </Button>
+            <Slider
+              className="w-24"
+              value={[muted ? 0 : volume]}
+              max={100}
+              step={1}
+              onValueChange={(value) => {
+                setMuted(false)
+                setVolume(Array.isArray(value) ? value[0] : value)
+              }}
+              aria-label={t('share.volume')}
+            />
           </div>
         </footer>
       )}
