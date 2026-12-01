@@ -1,4 +1,4 @@
-import { createRoute, useNavigate } from '@tanstack/react-router'
+import { createRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Eye, EyeOff, Lock, User } from 'lucide-react'
 import { useForm } from 'react-hook-form'
@@ -9,7 +9,11 @@ import { toast } from 'sonner'
 import { rootRoute } from '@/routes/root'
 import { apiFetch, ApiError } from '@/lib/api/http'
 import { config, markSetupComplete } from '@/lib/config'
-import { useAuthStore, type AuthSession } from '@/stores/auth-store'
+import {
+  isAuthenticated,
+  useAuthStore,
+  type AuthSession,
+} from '@/stores/auth-store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Logo } from '@/components/layout/logo'
@@ -37,6 +41,14 @@ export const loginRoute = createRoute({
         ? search.redirect
         : undefined,
   }),
+  // A bookmarked or browser-autocompleted #/login opened with a still-valid
+  // session would otherwise show the password form again. `replace` so Back
+  // returns to the previous page instead of landing on #/login again.
+  beforeLoad: ({ search }) => {
+    if (isAuthenticated()) {
+      throw redirect({ to: search.redirect || '/', replace: true })
+    }
+  },
   component: LoginPage,
 })
 
