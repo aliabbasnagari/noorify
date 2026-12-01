@@ -20,10 +20,19 @@ const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const exponent = Math.min(
+  let exponent = Math.min(
     Math.floor(Math.log(bytes) / Math.log(1024)),
     BYTE_UNITS.length - 1,
   )
-  const value = bytes / 1024 ** exponent
+  let value = bytes / 1024 ** exponent
+  // Rounding to one decimal can carry the value up to 1024, e.g.
+  // 1048575 bytes -> "1024.0 KB" instead of "1.0 MB".
+  if (
+    exponent < BYTE_UNITS.length - 1 &&
+    Number(value.toFixed(1)) >= 1024
+  ) {
+    exponent++
+    value = bytes / 1024 ** exponent
+  }
   return `${exponent === 0 ? value : value.toFixed(1)} ${BYTE_UNITS[exponent]}`
 }

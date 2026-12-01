@@ -23,6 +23,11 @@ describe('formatBytes', () => {
     expect(formatBytes(1024 ** 3 * 3)).toBe('3.0 GB')
   })
 
+  it('bumps to the next unit when rounding would carry the value to 1024', () => {
+    expect(formatBytes(1024 ** 2 - 1)).toBe('1.0 MB')
+    expect(formatBytes(1024 ** 3 - 1)).toBe('1.0 GB')
+  })
+
   it('falls back to 0 B for non-positive or non-finite input', () => {
     expect(formatBytes(-1)).toBe('0 B')
     expect(formatBytes(NaN)).toBe('0 B')
