@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/pocketbase/dbx"
@@ -22,17 +22,18 @@ type playerRepository struct {
 func NewPlayerRepository(db dbx.Builder) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
+	r.tableName = "player"
 	r.registerModel(&model.Player{}, map[string]filterFunc{
 		"name":      containsFilter("player.name"),
 		"hasapikey": hasAPIKeyFilter,
 	})
-	r.setSortMappings(map[string]string{
+	r.setSortMappings(map[string]SQL{
 		"user_name": "username", //TODO rename all user_name and userName to username
 	})
 	return r
 }
 
-func hasAPIKeyFilter(_ string, value any) Sqlizer {
+func hasAPIKeyFilter(_ SQL, value any) Sqlizer {
 	if v, _ := value.(string); strings.EqualFold(v, "true") {
 		return NotEq{"player.api_key_hash": nil}
 	}
@@ -191,7 +192,8 @@ func (r *playerRepository) Delete(ctx context.Context, ids ...string) error {
 	return r.deleteOwnedAll(ctx, ids...)
 }
 
-// Keys are long random strings, not user-chosen passwords, so a fast unsalted hash is enough and keeps lookups indexed.
+// hashAPIKey uses a fast unsalted hash: keys are long random strings, not user-chosen passwords, so that is
+// enough and keeps lookups indexed.
 func hashAPIKey(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
@@ -210,12 +212,12 @@ func (r *playerRepository) FindByAPIKey(ctx context.Context, key string) (*model
 // admins, so nobody can mint a login for someone else.
 func (r *playerRepository) SetAPIKey(ctx context.Context, playerID, key string) error {
 	if key == "" {
-		return r.updateOwnedRow(ctx, playerID, ownerOrAdmin, map[string]any{"api_key_hash": nil})
+		return r.updateOwnedRow(ctx, playerID, ownerOrAdmin, map[SQL]any{"api_key_hash": nil})
 	}
 	if err := validateAPIKey(key); err != nil {
 		return err
 	}
-	err := r.updateOwnedRow(ctx, playerID, ownerOnly, map[string]any{"api_key_hash": hashAPIKey(key)})
+	err := r.updateOwnedRow(ctx, playerID, ownerOnly, map[SQL]any{"api_key_hash": hashAPIKey(key)})
 	if isUniqueViolation(err) {
 		return apiKeyValidationError("ra.validation.unique")
 	}

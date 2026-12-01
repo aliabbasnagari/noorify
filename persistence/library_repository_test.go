@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -21,7 +21,7 @@ var _ = Describe("LibraryRepository", func() {
 	var conn *dbx.DB
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid"})
+		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		conn = GetDBXBuilder()
 		repo = NewLibraryRepository(conn)
 	})
@@ -52,6 +52,26 @@ var _ = Describe("LibraryRepository", func() {
 				Expect(savedLib.Name).To(Equal("Test Library"))
 				Expect(savedLib.Path).To(Equal("/music/test"))
 			})
+		})
+
+		It("inserts every field of a new library", func() {
+			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			lib := &model.Library{
+				Name: "All Fields", Path: "/music/all", RemotePath: "/remote/all",
+				LastScanAt: scanned, LastScanStartedAt: scanned, FullScanInProgress: true,
+				TotalSongs: 1, TotalAlbums: 2, TotalArtists: 3, TotalFolders: 4, TotalFiles: 5,
+				TotalMissingFiles: 6, TotalSize: 7, TotalDuration: 8.5, DefaultNewUsers: true,
+				PIDAlbum: "album_pid", PIDTrack: "track_pid", ScannedPIDAlbum: "s_album", ScannedPIDTrack: "s_track",
+			}
+			Expect(repo.Put(ctx, lib)).To(Succeed())
+
+			saved, err := repo.Get(ctx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.LastScanAt).To(BeTemporally("==", scanned))
+			Expect(saved.LastScanStartedAt).To(BeTemporally("==", scanned))
+			saved.LastScanAt, saved.LastScanStartedAt = lib.LastScanAt, lib.LastScanStartedAt
+			saved.CreatedAt, saved.UpdatedAt = lib.CreatedAt, lib.UpdatedAt
+			Expect(*saved).To(Equal(*lib))
 		})
 
 		Context("when colsToUpdate is specified", func() {
@@ -149,7 +169,6 @@ var _ = Describe("LibraryRepository", func() {
 			libBefore, err = repo.Get(ctx, model.DefaultLibraryID)
 			Expect(err).ToNot(HaveOccurred())
 
-			DeferCleanup(configtest.SetupConfig())
 			DeferCleanup(func() {
 				_, _ = conn.NewQuery("update library set path = {:path}, updated_at = {:updated_at} where id = {:id}").
 					Bind(dbx.Params{"path": libBefore.Path, "updated_at": libBefore.UpdatedAt, "id": model.DefaultLibraryID}).
@@ -161,7 +180,7 @@ var _ = Describe("LibraryRepository", func() {
 		})
 
 		It("skips updating the default library when the configured path is unchanged", func() {
-			conf.Server.MusicFolder = libBefore.Path
+			conf.Update(func(c *conf.Options) { c.MusicFolder = libBefore.Path })
 			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
 
 			libAfter, err := repo.Get(ctx, model.DefaultLibraryID)
@@ -170,14 +189,42 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(libAfter.UpdatedAt).To(Equal(libBefore.UpdatedAt))
 		})
 
+		It("does not need the write lock when the configured path is unchanged", func() {
+			conf.Update(func(c *conf.Options) { c.MusicFolder = libBefore.Path })
+			lockConn, err := db.Db().Conn(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(lockConn.Close)
+			_, err = lockConn.ExecContext(ctx, "BEGIN IMMEDIATE")
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() { _, _ = lockConn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK") })
+
+			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
+		})
+
 		It("updates the default library only when the configured path changes", func() {
-			conf.Server.MusicFolder = libBefore.Path + "-updated"
+			conf.Update(func(c *conf.Options) { c.MusicFolder = libBefore.Path + "-updated" })
 			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
 
 			libAfter, err := repo.Get(ctx, model.DefaultLibraryID)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(libAfter.Path).To(Equal(conf.Server.MusicFolder))
+			Expect(libAfter.Path).To(Equal(conf.Server().MusicFolder))
 			Expect(libAfter.UpdatedAt).ToNot(Equal(libBefore.UpdatedAt))
+		})
+
+		It("fails with an actionable error when another library already uses the configured path", func() {
+			other := &model.Library{Name: "Other Library", Path: libBefore.Path + "-other"}
+			Expect(repo.Put(ctx, other)).To(Succeed())
+			conf.Update(func(c *conf.Options) { c.MusicFolder = other.Path })
+
+			err := repo.StoreMusicFolder(ctx)
+
+			Expect(err).To(MatchError(And(
+				ContainSubstring(`library "Other Library"`),
+				ContainSubstring(`set MusicFolder back to "`+libBefore.Path+`"`),
+			)))
+			libAfter, err := repo.Get(ctx, model.DefaultLibraryID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(libAfter.Path).To(Equal(libBefore.Path))
 		})
 	})
 
@@ -334,8 +381,8 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(adminRepo.AddArtist(adminCtx, 1, sharedArtist.ID)).To(Succeed())
 			DeferCleanup(func() {
 				if raw, ok := artistRepo.(*artistRepository); ok {
-					_, _ = raw.executeSQL(adminCtx, squirrel.Delete("artist").
-						Where(squirrel.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
+					_, _ = raw.executeSQL(adminCtx, sqlb.Delete("artist").
+						Where(sqlb.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
 				}
 			})
 

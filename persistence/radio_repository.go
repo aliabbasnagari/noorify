@@ -2,13 +2,15 @@ package persistence
 
 import (
 	"context"
+	"slices"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
+	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/pocketbase/dbx"
 )
 
@@ -19,6 +21,7 @@ type radioRepository struct {
 func NewRadioRepository(db dbx.Builder) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
+	r.tableName = "radio"
 	r.registerModel(&model.Radio{}, map[string]filterFunc{
 		"name": containsFilter("name"),
 	})
@@ -121,21 +124,39 @@ func (r *radioRepository) ReadAll(ctx context.Context, options ...rest.QueryOpti
 	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
 }
 
+// radioRESTColumns are the only columns a REST client may write. The others are server-managed.
+var radioRESTColumns = []string{"name", "stream_url", "home_page_url"}
+
 func (r *radioRepository) Save(ctx context.Context, t *model.Radio) (string, error) {
 	if !r.isPermitted(ctx) {
 		return "", rest.ErrPermissionDenied
 	}
+	t.ID, t.UploadedImage = "", ""
 	err := r.Put(ctx, t)
 	return t.ID, err
 }
 
+// Update clears the uploaded image too, in case the row is deleted after requireRow and put inserts the full row.
 func (r *radioRepository) Update(ctx context.Context, id string, entity model.Radio, cols ...string) error {
 	t := &entity
 	t.ID = id
+	t.UploadedImage = ""
 	if !r.isPermitted(ctx) {
 		return rest.ErrPermissionDenied
 	}
-	return r.Put(ctx, t, cols...)
+	if err := r.requireRow(ctx, id); err != nil {
+		return err
+	}
+	if len(cols) == 0 {
+		cols = radioRESTColumns
+	}
+	allowed := slice.Filter(cols, func(c string) bool {
+		return slices.Contains(radioRESTColumns, toSnakeCase(c))
+	})
+	if len(allowed) == 0 {
+		return nil
+	}
+	return r.Put(ctx, t, allowed...)
 }
 
 var _ model.RadioRepository = (*radioRepository)(nil)

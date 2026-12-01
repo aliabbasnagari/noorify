@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -18,6 +18,10 @@ var _ = Describe("ScrobbleRepository", func() {
 	var repo model.ScrobbleRepository
 	var ctx context.Context
 
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
 	Describe("RecordScrobble", func() {
 		var fileID string
 		var userID string
@@ -26,7 +30,7 @@ var _ = Describe("ScrobbleRepository", func() {
 		BeforeEach(func() {
 			fileID = id.NewRandom()
 			userID = id.NewRandom()
-			ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
+			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
 			db := GetDBXBuilder()
 			repo = NewScrobbleRepository(db)
 
@@ -85,7 +89,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 	Context("admin user (id userid)", func() {
 		BeforeEach(func() {
-			ctx = request.WithUser(log.NewContext(context.TODO()), adminUser)
+			ctx = request.WithUser(log.NewContext(ctx), adminUser)
 			repo = NewScrobbleRepository(GetDBXBuilder())
 		})
 
@@ -95,14 +99,14 @@ var _ = Describe("ScrobbleRepository", func() {
 			})
 
 			It("returns scrobbles in a range", func() {
-				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: squirrel.LtOrEq{"submission_time": 1}})).To(Equal(int64(1)))
+				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: sqlb.LtOrEq{"submission_time": 1}})).To(Equal(int64(1)))
 			})
 		})
 
 		Describe("Get", func() {
 			It("returns an existing scrobble for the user", func() {
 				scrobble, err := repo.Get(ctx, "1")
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobble.ID).To(Equal(int64(1)))
 				Expect(scrobble.MediaFileID).To(Equal("1001"))
 				Expect(scrobble.SubmissionTime).To(Equal(firstScrobble.SubmissionTime))
@@ -126,7 +130,7 @@ var _ = Describe("ScrobbleRepository", func() {
 					Sort:  "submission_time",
 					Order: "DESC",
 				})
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(2))
 
 				Expect(scrobbles[0].ID).To(Equal(int64(3)))
@@ -140,9 +144,9 @@ var _ = Describe("ScrobbleRepository", func() {
 
 			It("returns scrobbles in a range", func() {
 				scrobbles, err := repo.GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.GtOrEq{"submission_time": 1}})
+					Filters: sqlb.GtOrEq{"submission_time": 1}})
 
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))
 
 				Expect(scrobbles[0].ID).To(Equal(int64(3)))
@@ -154,7 +158,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 	Context("non-admin user", func() {
 		BeforeEach(func() {
-			ctx = request.WithUser(log.NewContext(context.TODO()), regularUser)
+			ctx = request.WithUser(log.NewContext(ctx), regularUser)
 			repo = NewScrobbleRepository(GetDBXBuilder())
 		})
 
@@ -164,14 +168,14 @@ var _ = Describe("ScrobbleRepository", func() {
 			})
 
 			It("returns scrobbles in a range", func() {
-				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: squirrel.LtOrEq{"submission_time": 1}})).To(Equal(int64(0)))
+				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: sqlb.LtOrEq{"submission_time": 1}})).To(Equal(int64(0)))
 			})
 		})
 
 		Describe("Get", func() {
 			It("returns an existing scrobble for the user", func() {
 				scrobble, err := repo.Get(ctx, "2")
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobble.ID).To(Equal(int64(2)))
 				Expect(scrobble.MediaFileID).To(Equal("1003"))
 				Expect(scrobble.SubmissionTime).To(Equal(secondScrobble.SubmissionTime))
@@ -194,7 +198,7 @@ var _ = Describe("ScrobbleRepository", func() {
 					Sort:  "submission_time",
 					Order: "DESC",
 				})
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))
 
 				Expect(scrobbles[0].ID).To(Equal(int64(2)))
@@ -204,9 +208,9 @@ var _ = Describe("ScrobbleRepository", func() {
 
 			It("returns scrobbles in a range", func() {
 				scrobbles, err := repo.GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.GtOrEq{"submission_time": 1}})
+					Filters: sqlb.GtOrEq{"submission_time": 1}})
 
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))
 
 				Expect(scrobbles[0].ID).To(Equal(int64(2)))

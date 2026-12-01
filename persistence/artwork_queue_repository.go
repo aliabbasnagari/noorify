@@ -5,21 +5,20 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/pocketbase/dbx"
 )
 
-// Keeps each multi-row insert under SQLite's bind-variable limit (at most 7 vars per row).
+// enqueueChunkSize keeps each multi-row insert under SQLite's bind-variable limit (at most 7 vars per row).
 const enqueueChunkSize = 100
 
-// Every insert writes these, in this order; the INSERT..SELECT forms must project them to match.
-// DequeueBatch also selects exactly these, to leave the drain's rows free of the trace it never reads.
-var enqueueColumns = []string{"item_kind", "item_id", "image_type", "priority", "attempts", "retry_at", "enqueued_at"}
+// enqueueColumns are written by every insert, in this order; the INSERT..SELECT forms must project them to
+// match. DequeueBatch also selects exactly these, to leave the drain's rows free of the trace it never reads.
+var enqueueColumns = []SQL{"item_kind", "item_id", "image_type", "priority", "attempts", "retry_at", "enqueued_at"}
 
 type artworkQueueRepository struct {
 	sqlRepository
@@ -50,6 +49,21 @@ func (r *artworkQueueRepository) Enqueue(ctx context.Context, items ...model.Art
 		attempts = 0, enqueued_at = excluded.enqueued_at, trace = '[]'`, items)
 }
 
+// RestartIfQueued's new retry_at fails an in-flight worker's DeleteIfUnchanged, so the row outlives a
+// stale result. Keep the reset in step with Enqueue's conflict clause.
+func (r *artworkQueueRepository) RestartIfQueued(ctx context.Context, kind model.Kind, ids ...string) error {
+	now := time.Now()
+	for chunk := range slices.Chunk(ids, artworkBatchSize) {
+		upd := Update(r.tableName).
+			Set("retry_at", now).Set("attempts", 0).Set("enqueued_at", now).Set("trace", "[]").
+			Where(Eq{"item_kind": kind.Prefix(), "item_id": chunk})
+		if _, err := r.executeSQL(ctx, upd); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *artworkQueueRepository) EnqueuePreservingBackoff(ctx context.Context, items ...model.ArtworkQueueItem) error {
 	return r.enqueue(ctx, `ON CONFLICT (item_kind, item_id, image_type) DO UPDATE SET
 		priority = MAX(priority, excluded.priority)`, items)
@@ -70,7 +84,7 @@ func (r *artworkQueueRepository) EnqueueAllMissing(ctx context.Context, kind mod
 func (r *artworkQueueRepository) EnqueueIfMissing(ctx context.Context, items ...model.ArtworkQueueItem) error {
 	now := time.Now()
 	for chunk := range slices.Chunk(items, enqueueChunkSize) {
-		rows := make([]string, 0, len(chunk))
+		rows := make([]SQL, 0, len(chunk))
 		args := make([]any, 0, len(chunk)*4+2)
 		for _, it := range chunk {
 			rows = append(rows, "(?,?,?,?)")
@@ -78,7 +92,7 @@ func (r *artworkQueueRepository) EnqueueIfMissing(ctx context.Context, items ...
 		}
 		args = append(args, now, now)
 		_, err := r.insertIfNotQueued(ctx,
-			`WITH new_items(item_kind, item_id, image_type, priority) AS (VALUES `+strings.Join(rows, ",")+`) `,
+			`WITH new_items(item_kind, item_id, image_type, priority) AS (VALUES `+Join(rows, ",")+`) `,
 			`SELECT n.item_kind, n.item_id, n.image_type, n.priority, 0, ?, ?
 			FROM new_items n
 			WHERE NOT EXISTS (
@@ -92,13 +106,14 @@ func (r *artworkQueueRepository) EnqueueIfMissing(ctx context.Context, items ...
 	return nil
 }
 
-// DO NOTHING is deliberate: a recheck must not bump the priority or retry_at of an already-queued item.
-const skipIfQueued = ` ON CONFLICT (item_kind, item_id, image_type) DO NOTHING`
+// skipIfQueued uses DO NOTHING on purpose: a recheck must not bump the priority or retry_at of an
+// already-queued item.
+const skipIfQueued SQL = ` ON CONFLICT (item_kind, item_id, image_type) DO NOTHING`
 
 // insertIfNotQueued inserts the rows selected by the given SQL, optionally prefixed by a CTE.
-func (r *artworkQueueRepository) insertIfNotQueued(ctx context.Context, with, sql string, args ...any) (int64, error) {
+func (r *artworkQueueRepository) insertIfNotQueued(ctx context.Context, with, sql SQL, args ...any) (int64, error) {
 	return r.executeSQL(ctx, Expr(with+`INSERT INTO `+r.tableName+
-		` (`+strings.Join(enqueueColumns, ", ")+`) `+sql+skipIfQueued, args...))
+		` (`+Join(enqueueColumns, ", ")+`) `+sql+skipIfQueued, args...))
 }
 
 // artworkSourceFilter selects item_artwork rows of a kind; no sources means every source, "" the
@@ -142,12 +157,12 @@ func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Ki
 func (r *artworkQueueRepository) EnqueueBySource(ctx context.Context, kind model.Kind, sources []string, priority int) (int64, error) {
 	now := time.Now()
 	sel := Select("item_kind", "item_id", "image_type").
-		Column(Expr("?", priority)).Column("0").Column(Expr("?", now)).Column(Expr("?", now)).
+		Column(Expr("?", priority)).Column(Expr("0")).Column(Expr("?", now)).Column(Expr("?", now)).
 		From(itemArtworkTable).Where(artworkSourceFilter(kind, sources))
 	return r.executeSQL(ctx, Insert(r.tableName).Columns(enqueueColumns...).Select(sel).Suffix(skipIfQueued))
 }
 
-func (r *artworkQueueRepository) enqueue(ctx context.Context, conflict string, items []model.ArtworkQueueItem) error {
+func (r *artworkQueueRepository) enqueue(ctx context.Context, conflict SQL, items []model.ArtworkQueueItem) error {
 	now := time.Now()
 	for chunk := range slices.Chunk(items, enqueueChunkSize) {
 		ins := Insert(r.tableName).Columns(enqueueColumns...)

@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"slices"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -52,7 +52,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 		"library_id": libraryIdFilter,
 	})
 	p.setSortMappings(
-		map[string]string{
+		map[string]SQL{
 			"id":           "playlist_tracks.id",
 			"artist":       "order_artist_name",
 			"album_artist": "order_album_artist_name",
@@ -101,7 +101,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		LeftJoin("annotation on ("+
 			"annotation.item_id = media_file_id"+
 			" AND annotation.item_type = 'media_file'"+
-			" AND annotation.user_id = '"+userID+"')").
+			" AND annotation.user_id = ?)", userID).
 		Columns(
 			"coalesce(starred, 0) as starred",
 			"coalesce(play_count, 0) as play_count",
@@ -144,25 +144,25 @@ func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...mode
 
 // GetMediaFileIDs returns the tracks' song ids, for callers that need every id but no track data.
 func (r *playlistTrackRepository) GetMediaFileIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
-	query := r.newSelect(ctx, options...).Columns("media_file_id").
+	return r.selectColumn(ctx, "media_file_id", options...)
+}
+
+// GetPositionIDs returns the tracks' position ids (playlist_tracks.id), to map client indexes onto stored rows.
+func (r *playlistTrackRepository) GetPositionIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
+	return r.selectColumn(ctx, "playlist_tracks.id", options...)
+}
+
+func (r *playlistTrackRepository) GetAlbumIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
+	return r.selectColumn(ctx, "distinct f.album_id", options...)
+}
+
+func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, options ...model.QueryOptions) ([]string, error) {
+	query := r.newSelect(ctx, options...).Columns(column).
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
 	query = r.applyLibraryFilter(ctx, query, "f")
 	var ids []string
 	if err := r.queryAllSlice(ctx, query, &ids); err != nil {
-		return nil, err
-	}
-	return ids, nil
-}
-
-func (r *playlistTrackRepository) GetAlbumIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
-	query := r.newSelect(ctx, options...).Columns("distinct mf.album_id").
-		Join("media_file mf on mf.id = media_file_id").
-		Where(Eq{"playlist_id": r.playlistId})
-	query = r.applyLibraryFilter(ctx, query, "mf")
-	var ids []string
-	err := r.queryAllSlice(ctx, query, &ids)
-	if err != nil {
 		return nil, err
 	}
 	return ids, nil

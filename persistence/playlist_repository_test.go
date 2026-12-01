@@ -4,10 +4,9 @@ import (
 	"context"
 	"slices"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -31,8 +30,7 @@ var _ = Describe("PlaylistRepository", func() {
 		var ids []string
 
 		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
-			conf.Server.EnableNaturalSorting = true
+			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 			repo = NewPlaylistRepository(GetDBXBuilder())
@@ -52,7 +50,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 		It("sorts playlist names by number value", func() {
 			all, err := repo.GetAll(ctx, model.QueryOptions{
-				Sort: "name", Filters: squirrel.Eq{"playlist.id": ids},
+				Sort: "name", Filters: sqlb.Eq{"playlist.id": ids},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(slice.Map(all, func(p model.Playlist) string { return p.Name })).To(
@@ -98,7 +96,7 @@ var _ = Describe("PlaylistRepository", func() {
 	Describe("Get", func() {
 		It("returns an existing playlist", func() {
 			p, err := repo.Get(ctx, plsBest.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			// Compare all but Tracks and timestamps
 			p2 := *p
 			p2.Tracks = plsBest.Tracks
@@ -195,7 +193,7 @@ var _ = Describe("PlaylistRepository", func() {
 		It("counts playlists using annotation filters", func() {
 			Expect(repo.SetStar(ctx, true, plsID)).To(Succeed())
 
-			options := model.QueryOptions{Filters: squirrel.Eq{"starred": true}}
+			options := model.QueryOptions{Filters: sqlb.Eq{"starred": true}}
 			starred, err := repo.GetAll(ctx, options)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(starred).To(ContainElement(HaveField("ID", plsID)))
@@ -298,11 +296,11 @@ var _ = Describe("PlaylistRepository", func() {
 		newPls.AddMediaFilesByID([]string{"1004", "1003"})
 
 		By("saves the playlist to the DB")
-		Expect(repo.Put(ctx, &newPls)).To(BeNil())
+		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 
 		By("adds repeated songs to a playlist and keeps the order")
 		newPls.AddMediaFilesByID([]string{"1004"})
-		Expect(repo.Put(ctx, &newPls)).To(BeNil())
+		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		saved, _ := repo.GetWithTracks(ctx, newPls.ID, true, false)
 		Expect(saved.Tracks).To(HaveLen(3))
 		Expect(saved.Tracks[0].MediaFileID).To(Equal("1004"))
@@ -313,7 +311,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(repo.Exists(ctx, newPls.ID)).To(BeTrue())
 
 		By("returns deletes the playlist")
-		Expect(repo.Delete(ctx, newPls.ID)).To(BeNil())
+		Expect(repo.Delete(ctx, newPls.ID)).To(Succeed())
 
 		By("returns error if tries to retrieve the deleted playlist")
 		Expect(repo.Exists(ctx, newPls.ID)).To(BeFalse())
@@ -375,7 +373,7 @@ var _ = Describe("PlaylistRepository", func() {
 	Describe("GetAll", func() {
 		It("returns all playlists from DB", func() {
 			all, err := repo.GetAll(ctx)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(all[0].ID).To(Equal(plsBest.ID))
 			Expect(all[1].ID).To(Equal(plsCool.ID))
 		})
@@ -392,7 +390,7 @@ var _ = Describe("PlaylistRepository", func() {
 		It("returns empty when none", func() {
 			pls, err := repo.GetPlaylists(ctx, "9999")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(pls).To(HaveLen(0))
+			Expect(pls).To(BeEmpty())
 		})
 	})
 
@@ -401,7 +399,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 		AfterEach(func() {
 			if testPlaylistID != "" {
-				Expect(repo.Delete(ctx, testPlaylistID)).To(BeNil())
+				Expect(repo.Delete(ctx, testPlaylistID)).To(Succeed())
 				testPlaylistID = ""
 			}
 		})

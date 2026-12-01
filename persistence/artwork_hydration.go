@@ -5,15 +5,15 @@ import (
 	"iter"
 	"slices"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )
 
-// Keeps the id IN-list under SQLite's bound-parameter limit; a whole multiple of artworkBatchSize
-// so a page re-chunks into even hydration batches.
+// artworkChunkSize keeps the id IN-list under SQLite's bound-parameter limit; a whole multiple of
+// artworkBatchSize so a page re-chunks into even hydration batches.
 const artworkChunkSize = artworkBatchSize * 3
 
 // streamByIDs yields rows in id chunks through the caller's hydrating fetch. Resolving ids first
@@ -37,11 +37,14 @@ func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, err
 }
 
 // chunkOptions narrows options to a chunk of ids, dropping Max/Offset (the id pre-pass already
-// consumed them) and reusing Sort, which may be a seeded random expression by now.
-func chunkOptions(options []model.QueryOptions, idField string) func([]string) model.QueryOptions {
+// consumed them) and reusing Sort and the random Seed the pre-pass settled on.
+func chunkOptions(options []model.QueryOptions, idField SQL) func([]string) model.QueryOptions {
 	var base model.QueryOptions
 	if len(options) > 0 {
-		base = model.QueryOptions{Sort: options[0].Sort, Order: options[0].Order, Filters: options[0].Filters}
+		base = model.QueryOptions{
+			Sort: options[0].Sort, Order: options[0].Order, SortOrders: options[0].SortOrders,
+			Seed: options[0].Seed, Filters: options[0].Filters,
+		}
 	}
 	return func(chunk []string) model.QueryOptions {
 		opts := base
@@ -99,7 +102,7 @@ func hydrateMediaFileArtwork(ctx context.Context, db dbx.Builder, mfs model.Medi
 	var eligibleIDs []string
 	for i := range mfs {
 		albumIDs[i] = mfs[i].AlbumID
-		if mfs[i].HasCoverArt && conf.Server.EnableMediaFileCoverArt {
+		if mfs[i].HasCoverArt && conf.Server().EnableMediaFileCoverArt {
 			eligibleIDs = append(eligibleIDs, mfs[i].ID)
 		}
 	}
@@ -108,7 +111,7 @@ func hydrateMediaFileArtwork(ctx context.Context, db dbx.Builder, mfs model.Medi
 	for i := range mfs {
 		mf := &mfs[i]
 		applyItemImage(albumInfos, mf.AlbumID, &mf.AlbumImage)
-		eligible := mf.HasCoverArt && conf.Server.EnableMediaFileCoverArt
+		eligible := mf.HasCoverArt && conf.Server().EnableMediaFileCoverArt
 		ownInfo, ownResolved := mfInfos[mf.ID]
 		if eligible && ownResolved && !ownInfo.Absent() {
 			mf.ItemImage = ownInfo.Image()

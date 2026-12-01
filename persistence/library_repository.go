@@ -2,14 +2,15 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
@@ -25,9 +26,18 @@ var (
 	libLock  sync.RWMutex
 )
 
+// ClearLibraryPathCache drops the cached library paths. Call it after rewriting the library table
+// without the repository, as test suites do when they restore a database snapshot.
+func ClearLibraryPathCache() {
+	libLock.Lock()
+	defer libLock.Unlock()
+	clear(libCache)
+}
+
 func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
+	r.tableName = "library"
 	r.registerModel(&model.Library{}, nil)
 	return r
 }
@@ -69,6 +79,23 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 	}
 }
 
+// insert writes every column of l. A zero ID lets SQLite assign one, which is stored back in l.
+func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error {
+	values, err := toSQLArgs(l)
+	if err != nil {
+		return err
+	}
+	if l.ID == 0 {
+		delete(values, "id")
+	}
+	var res struct{ ID int }
+	if err := r.queryOne(ctx, Insert(r.tableName).SetMap(values).Suffix("RETURNING id"), &res); err != nil {
+		return err
+	}
+	l.ID = res.ID
+	return nil
+}
+
 func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpdate ...string) error {
 	if l.ID == model.DefaultLibraryID {
 		currentLib, err := r.Get(ctx, 1)
@@ -85,10 +112,10 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 	if l.ID == 0 {
 		// Insert with autoassigned ID
 		l.CreatedAt = time.Now()
-		err = r.db.Model(l).Insert()
+		err = r.insert(ctx, l)
 	} else {
 		// Try to update first
-		cols := selectUpdateColumns(map[string]any{
+		cols := selectUpdateColumns(map[SQL]any{
 			"name":              l.Name,
 			"path":              l.Path,
 			"remote_path":       l.RemotePath,
@@ -107,7 +134,7 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		if rowsAffected == 0 {
 			l.CreatedAt = time.Now()
 			l.UpdatedAt = time.Now()
-			err = r.db.Model(l).Insert()
+			err = r.insert(ctx, l)
 		}
 	}
 	if err != nil {
@@ -133,18 +160,36 @@ ON CONFLICT (user_id, library_id) DO NOTHING;`,
 	return nil
 }
 
+// StoreMusicFolder is a temporary method to store the music folder path from the config in the DB
 // TODO Remove this method when we have a proper UI to add libraries
-// This is a temporary method to store the music folder path from the config in the DB
 func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
-	sq := Update(r.tableName).Set("path", conf.Server.MusicFolder).
+	folder := conf.Server().MusicFolder
+	changed := And{Eq{"id": model.DefaultLibraryID}, NotEq{"path": folder}}
+	// An UPDATE takes the write lock even when nothing matches, and a startup scan may be holding it
+	if needsUpdate, err := r.exists(ctx, changed); err != nil || !needsUpdate {
+		return err
+	}
+	var owner model.Library
+	err := r.queryOne(ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}), &owner)
+	switch {
+	case err == nil:
+		defaultLib, err := r.Get(ctx, model.DefaultLibraryID)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("the configured MusicFolder %q is already used by library %q (id %d): set MusicFolder back to %q, or change or remove library %q",
+			folder, owner.Name, owner.ID, defaultLib.Path, owner.Name)
+	case !errors.Is(err, model.ErrNotFound):
+		return err
+	}
+	sq := Update(r.tableName).Set("path", folder).
 		Set("updated_at", time.Now()).
-		Where(Eq{"id": model.DefaultLibraryID}).
-		Where(NotEq{"path": conf.Server.MusicFolder})
+		Where(changed)
 	rowsAffected, err := r.executeSQL(ctx, sq)
 	if err == nil && rowsAffected > 0 {
 		libLock.Lock()
 		defer libLock.Unlock()
-		libCache[model.DefaultLibraryID] = conf.Server.MusicFolder
+		libCache[model.DefaultLibraryID] = folder
 	}
 	return err
 }
