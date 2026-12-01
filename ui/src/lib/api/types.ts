@@ -25,7 +25,10 @@ export interface Song {
   bpm?: number
   tags?: Record<string, string[]>
   /** Credited people by role; `artist` lists every credited artist. */
-  participants?: Record<string, { id: string; name: string }[]>
+  participants?: Record<
+    string,
+    { id: string; name: string; subRole?: string }[]
+  >
 }
 
 /** Full `/api/song/{id}` record (model.MediaFile) — what "Get Info" shows. */

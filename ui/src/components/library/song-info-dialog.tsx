@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { getOne } from '@/lib/api/http'
 import { formatBytes, formatDuration } from '@/lib/format'
+import { groupParticipantsBySubRole } from '@/lib/participant-roles'
 import type { SongDetails } from '@/lib/api/types'
 import {
   Dialog,
@@ -52,9 +53,7 @@ export function SongInfoDialog({
   })
   const label = (key: string) => t(`library.components.songInfo.${key}`)
 
-  const roles = Object.entries(song?.participants ?? {}).filter(
-    ([role]) => role !== 'artist' && role !== 'albumartist',
-  )
+  const roleRows = groupParticipantsBySubRole(song?.participants)
   const tags = Object.entries(song?.tags ?? {}).filter(
     ([name]) =>
       ![
@@ -149,8 +148,11 @@ export function SongInfoDialog({
             <Row label={label('albumGain')}>{gain(song.rgAlbumGain)}</Row>
             <Row label={label('trackGain')}>{gain(song.rgTrackGain)}</Row>
             <Row label={label('comment')}>{song.comment}</Row>
-            {roles.map(([role, people]) => (
-              <Row key={role} label={role}>
+            {roleRows.map(({ role, subRole, people }) => (
+              <Row
+                key={`${role}-${subRole ?? ''}`}
+                label={subRole ? `${role} (${subRole})` : role}
+              >
                 {people.map((p) => p.name).join(' • ')}
               </Row>
             ))}
