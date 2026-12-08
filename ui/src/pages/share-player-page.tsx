@@ -31,13 +31,18 @@ import {
  * authenticated Subsonic/REST clients anyway — see ShareTrack's doc
  * comment on why its ids are one-time capability tokens instead).
  */
+const VOLUME_STORAGE_KEY = 'shareVolume'
+
 export default function SharePlayerPage({ info }: { info: ShareInfo }) {
   const { t } = useTranslation()
   const [currentIndex, setCurrentIndex] = useState(-1)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
-  const [volume, setVolume] = useState(100)
+  // A saved 0 also falls back, so a returning visitor never gets a silent page.
+  const [volume, setVolume] = useState(
+    () => Number(localStorage.getItem(VOLUME_STORAGE_KEY)) || config.defaultUIVolume,
+  )
   const [muted, setMuted] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
 
@@ -53,6 +58,11 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
   useEffect(() => {
     const audio = audioRef.current
     if (audio) audio.volume = volume / 100
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(volume))
+    } catch {
+      // Ignore write errors (e.g. storage quota, private browsing).
+    }
   }, [volume])
 
   function playAt(index: number) {
