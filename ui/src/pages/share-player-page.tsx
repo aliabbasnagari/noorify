@@ -41,7 +41,9 @@ export default function SharePlayerPage({ info }: { info: ShareInfo }) {
   const [duration, setDuration] = useState(0)
   // A saved 0 also falls back, so a returning visitor never gets a silent page.
   const [volume, setVolume] = useState(
-    () => Number(localStorage.getItem(VOLUME_STORAGE_KEY)) || config.defaultUIVolume,
+    () =>
+      Number(localStorage.getItem(VOLUME_STORAGE_KEY)) ||
+      config.defaultUIVolume,
   )
   const [muted, setMuted] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
