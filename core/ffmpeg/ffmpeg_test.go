@@ -323,6 +323,21 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
+		DescribeTable("injects -sample_fmt for lossless formats that only have custom commands",
+			func(format string) {
+				args := buildTemplateArgs(TranscodeOptions{
+					Command:  "ffmpeg -i %s -v 0 -f " + format + " -",
+					Format:   format,
+					FilePath: "/music/file.flac",
+					BitDepth: 16,
+				})
+				Expect(args).To(ContainElements("-sample_fmt", "s16"))
+			},
+			Entry("alac", "alac"),
+			Entry("wav", "wav"),
+			Entry("aiff", "aiff"),
+		)
+
 		It("does not inject -sample_fmt for lossy output format even with bit depth", func() {
 			args := buildTemplateArgs(TranscodeOptions{
 				Command:  "ffmpeg -i %s -b:a %bk -v 0 -f mp3 -",
@@ -631,9 +646,7 @@ var _ = Describe("ffmpeg", func() {
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
 
-				// Use a command that generates audio indefinitely
-				// -f lavfi uses FFmpeg's built-in audio source
-				// -t 0 means no time limit (runs forever)
+				// duration=0 makes the lavfi sine source endless.
 				command := "ffmpeg -f lavfi -i sine=frequency=1000:duration=0 -f mp3 -"
 
 				// The input file is not used here, but we need to provide a valid path to the Transcode function
@@ -693,8 +706,7 @@ var _ = Describe("ffmpeg", func() {
 			})
 
 			It("patches the duration net of the requested offset", func() {
-				// The command has no %t, so ffmpeg still emits the whole fixture.
-				// What is under test is the header arithmetic, not the audio.
+				// Without %t, -ss is added and seeks past the 1s fixture, so only the header arithmetic is under test.
 				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
 					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -c:a flac -f flac -",
 					Format:   "flac",

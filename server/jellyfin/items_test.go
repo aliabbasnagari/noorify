@@ -508,10 +508,10 @@ var _ = Describe("Items", func() {
 				// Jellyfin builds the query from the standalone params, then applies Filters over the top.
 				Entry("Filters wins over the standalone param", "isFavorite=false&Filters=IsFavorite",
 					"Favorite Played", "Favorite Unplayed"),
-				// No Navidrome equivalent: these must be dropped, not half-applied.
+				// Unsupported tokens must be dropped, not half-applied.
 				Entry("Likes is ignored", "Filters=Likes", "Favorite Played", "Favorite Unplayed", "Played", "Unplayed"),
 				Entry("IsResumable is ignored", "Filters=IsResumable", "Favorite Played", "Favorite Unplayed", "Played", "Unplayed"),
-				// The artist-parent branch gets notMissing from filter.AlbumsByArtistID, not the default
+				// The artist-parent branch gets notMissing from filter.AlbumsByArtistIDs, not the default
 				// branch, so favorites must not be the only predicate left on it.
 				Entry("keeps missing excluded under an artist parent",
 					"Filters=IsFavorite&ArtistIds="+dto.EncodeID(testID("ar1")), "Favorite Played", "Favorite Unplayed"),

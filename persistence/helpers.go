@@ -1,54 +1,14 @@
 package persistence
 
 import (
-	"database/sql/driver"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 )
-
-type PostMapper interface {
-	PostMapArgs(map[string]any) error
-}
-
-func toSQLArgs(rec any) (map[sqlb.SQL]any, error) {
-	m := structs.Map(rec)
-	for k, v := range m {
-		switch t := v.(type) {
-		case *time.Time:
-			if t != nil {
-				m[k] = *t
-			}
-		case driver.Valuer:
-			var err error
-			m[k], err = t.Value()
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if r, ok := rec.(PostMapper); ok {
-		err := r.PostMapArgs(m)
-		if err != nil {
-			return nil, err
-		}
-	}
-	args := make(map[sqlb.SQL]any, len(m))
-	for k, v := range m {
-		col, err := sqlb.Ident(k)
-		if err != nil {
-			return nil, err
-		}
-		args[col] = v
-	}
-	return args, nil
-}
 
 var matchFirstCap = regexp.MustCompile("(.)([A-Z][a-z]+)")
 var matchAllCap = regexp.MustCompile("([a-z0-9])([A-Z])")
@@ -69,10 +29,6 @@ func toCamelCase(str string) string {
 
 func Exists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
 	return sqlb.Expr("exists (select 1 from "+subTable+" where ?)", cond)
-}
-
-func NotExists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
-	return sqlb.Expr("not exists (select 1 from "+subTable+" where ?)", cond)
 }
 
 var sortOrderRegex = regexp.MustCompile(`order_([a-z_]+)`)
@@ -98,10 +54,10 @@ func recentlyAddedSort(table sqlb.SQL) sqlb.SQL {
 	return table + "." + col + ", " + table + ".id"
 }
 
-// mapSortOrder converts the order_* columns to a collated sort expression, falling back to the
-// sort_* column when those are preferred. Example:
-// order_album_name -> (coalesce(nullif(sort_album_name,”),order_album_name) collate nocase)
-// It finds order column names anywhere in the substring
+// mapSortOrder replaces every order_* column in order with a collated expression. With PreferSortTags,
+// that expression uses the sort_* column, and falls back to order_* when it is empty. Example:
+//
+//	order_album_name -> (coalesce(nullif(album.sort_album_name,''),album.order_album_name) collate nocase)
 func mapSortOrder(tableName, order sqlb.SQL) sqlb.SQL {
 	col := tableName + ".order_$1"
 	if conf.Server().PreferSortTags {
