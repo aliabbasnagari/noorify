@@ -39,6 +39,35 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
 }
 
+function isNetworkError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : ''
+  return (
+    message === 'Failed to fetch' ||
+    message === 'Load failed' ||
+    message.includes('NetworkError')
+  )
+}
+
+const EXT_AUTH_RELOAD_KEY = 'ext-auth-reload-ts'
+const EXT_AUTH_RELOAD_COOLDOWN_MS = 30000
+
+/**
+ * A reverse-proxy session (config.auth/config.extAuthLogoutURL) that expired
+ * server-side often surfaces as a fetch-level network error rather than a
+ * clean 401 — the proxy intercepts the request before the app sees a
+ * response. Reload so the proxy re-authenticates the user, rate-limited so a
+ * persistently unreachable server doesn't reload-loop.
+ */
+function handleProxyAuthNetworkError() {
+  const now = Date.now()
+  const lastReload = Number(sessionStorage.getItem(EXT_AUTH_RELOAD_KEY)) || 0
+  if (now - lastReload <= EXT_AUTH_RELOAD_COOLDOWN_MS) return false
+  sessionStorage.setItem(EXT_AUTH_RELOAD_KEY, String(now))
+  useAuthStore.getState().clear()
+  window.location.reload()
+  return true
+}
+
 /**
  * Raw fetch wrapper for the native REST API (`/api`, `/auth`). Attaches the
  * sliding-refresh auth header and, on every response, persists the rotated
@@ -64,7 +93,20 @@ async function request(
     body = JSON.stringify(options.body)
   }
 
-  const response = await fetch(apiUrl(path), { ...options, headers, body })
+  let response: Response
+  try {
+    response = await fetch(apiUrl(path), { ...options, headers, body })
+  } catch (error) {
+    if (
+      config.extAuthLogoutURL &&
+      config.auth &&
+      isNetworkError(error) &&
+      handleProxyAuthNetworkError()
+    ) {
+      return new Promise<Response>(() => {})
+    }
+    throw error
+  }
 
   const refreshedToken = response.headers.get(AUTH_HEADER)
   if (refreshedToken) {
