@@ -4,6 +4,7 @@ import type { Order } from '@/lib/api/http'
 import { useInfiniteResourceList } from '@/hooks/use-resource-list'
 import { VirtualizedGrid } from '@/components/library/virtualized-grid'
 import { ArtistCard } from '@/components/library/artist-card'
+import { artistCardHeight } from '@/components/library/card-heights'
 import {
   Select,
   SelectContent,
@@ -80,7 +81,7 @@ export default function ArtistsPage() {
           items={items}
           total={total}
           itemMinWidth={150}
-          itemHeight={210}
+          itemHeight={artistCardHeight}
           hasNextPage={!!hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
           onLoadMore={() => fetchNextPage()}

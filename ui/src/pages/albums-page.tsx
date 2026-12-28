@@ -4,6 +4,7 @@ import type { Order } from '@/lib/api/http'
 import { useInfiniteResourceList } from '@/hooks/use-resource-list'
 import { VirtualizedGrid } from '@/components/library/virtualized-grid'
 import { AlbumCard } from '@/components/library/album-card'
+import { albumCardHeight } from '@/components/library/card-heights'
 import { AlbumListRow } from '@/components/library/album-list-row'
 import { ViewToggle } from '@/components/library/view-toggle'
 import {
@@ -90,7 +91,7 @@ export default function AlbumsPage() {
           items={items}
           total={total}
           itemMinWidth={168}
-          itemHeight={230}
+          itemHeight={albumCardHeight}
           hasNextPage={!!hasNextPage}
           isFetchingNextPage={isFetchingNextPage}
           onLoadMore={() => fetchNextPage()}

@@ -7,6 +7,7 @@ import {
 } from '@/hooks/use-resource-list'
 import { VirtualizedGrid } from '@/components/library/virtualized-grid'
 import { AlbumCard } from '@/components/library/album-card'
+import { albumCardHeight } from '@/components/library/card-heights'
 import { findHomeShelf, type HomeShelf } from '@/lib/home-shelves'
 import type { Album } from '@/lib/api/types'
 
@@ -30,7 +31,7 @@ function Grid({
       items={albums}
       total={total}
       itemMinWidth={168}
-      itemHeight={230}
+      itemHeight={albumCardHeight}
       hasNextPage={hasNextPage}
       isFetchingNextPage={isFetchingNextPage}
       onLoadMore={onLoadMore}

@@ -38,7 +38,9 @@ export function VirtualizedGrid<T>({
   items: T[]
   total: number
   itemMinWidth: number
-  itemHeight: number
+  /** Fixed row height, or for cards whose height follows their width (square
+   * artwork) a function of the column width. All values are px at a 16px root. */
+  itemHeight: number | ((columnWidth: number) => number)
   gap?: number
   isFetchingNextPage: boolean
   hasNextPage: boolean
@@ -53,11 +55,16 @@ export function VirtualizedGrid<T>({
   const parentRef = useRef<HTMLDivElement>(null)
   const [measuredColumns, setMeasuredColumns] = useState(1)
   const columns = fixedColumns ?? measuredColumns
+  const [width, setWidth] = useState(0)
   // Row/card sizes are given in px at the 16px root; scale them with the
   // responsive root font size so larger text isn't clipped.
   const scale = useRemScale()
   const scaledMinWidth = itemMinWidth * scale
-  const scaledItemHeight = itemHeight * scale
+  const columnWidth = Math.max(0, (width - gap * (columns - 1)) / columns)
+  const scaledItemHeight =
+    typeof itemHeight === 'number'
+      ? itemHeight * scale
+      : itemHeight(columnWidth / scale) * scale
 
   useLayoutEffect(() => {
     if (fixedColumns) return
@@ -65,6 +72,7 @@ export function VirtualizedGrid<T>({
     if (!el) return
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width
+      setWidth(width)
       setMeasuredColumns(
         Math.max(1, Math.floor((width + gap) / (scaledMinWidth + gap))),
       )
