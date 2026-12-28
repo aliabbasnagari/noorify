@@ -167,8 +167,8 @@ export default function ArtistDetailPage({ artistId }: { artistId: string }) {
           <p
             className={
               bioExpanded
-                ? 'text-sm text-muted-foreground'
-                : 'line-clamp-3 text-sm text-muted-foreground'
+                ? 'text-sm whitespace-pre-line text-muted-foreground'
+                : 'line-clamp-3 text-sm whitespace-pre-line text-muted-foreground'
             }
           >
             {biography}

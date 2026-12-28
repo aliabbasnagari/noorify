@@ -37,7 +37,7 @@ export function AboutArtist({ track }: { track: QueuedTrack }) {
           >
             {artist?.name ?? track.artist}
           </Link>
-          <p className="mt-1 line-clamp-4 text-sm text-muted-foreground">
+          <p className="mt-1 line-clamp-4 text-sm whitespace-pre-line text-muted-foreground">
             {biography || t('nowPlaying.noBiography')}
           </p>
         </div>
