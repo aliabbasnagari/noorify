@@ -162,6 +162,10 @@ export interface AdminUser {
   libraries?: Library[]
   password?: string
   currentPassword?: string
+  /** Whether the current password was auto-generated (e.g. SSO-provisioned),
+   * meaning the user never actually knows one — only set by the server on
+   * read. See model/user.go's AutogenPassword. */
+  autogenPassword?: boolean
 }
 
 /** model/player.go. Players self-register when a client connects — there's

@@ -113,7 +113,11 @@ export function UserDialog({
 
   const form = useForm<z.infer<ReturnType<typeof schema>>>({
     resolver: zodResolver(
-      schema(isEditing, changingPassword, changingPassword && isEditingSelf),
+      schema(
+        isEditing,
+        changingPassword,
+        changingPassword && isEditingSelf && !user?.autogenPassword,
+      ),
     ),
     values: {
       userName: user?.userName ?? '',
@@ -138,7 +142,7 @@ export function UserDialog({
       }
       if (!isEditing || changingPassword) {
         body.password = values.password
-        if (changingPassword && isEditingSelf) {
+        if (changingPassword && isEditingSelf && !user?.autogenPassword) {
           body.currentPassword = values.currentPassword
         }
       }
@@ -233,7 +237,7 @@ export function UserDialog({
               </Button>
             ) : (
               <>
-                {isEditingSelf && (
+                {isEditingSelf && !user?.autogenPassword && (
                   <FormField
                     control={form.control}
                     name="currentPassword"

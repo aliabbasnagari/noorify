@@ -21,7 +21,11 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 
-function accountSchema(t: (key: string) => string, changingPassword: boolean) {
+function accountSchema(
+  t: (key: string) => string,
+  changingPassword: boolean,
+  requireCurrent: boolean,
+) {
   return z
     .object({
       name: z.string().min(1, t('personal.account.nameRequired')),
@@ -36,7 +40,10 @@ function accountSchema(t: (key: string) => string, changingPassword: boolean) {
     .superRefine((data, ctx) => {
       if (!changingPassword) return
       const required = t('personal.account.passwordRequired')
-      for (const field of ['currentPassword', 'password'] as const) {
+      const fields = requireCurrent
+        ? (['currentPassword', 'password'] as const)
+        : (['password'] as const)
+      for (const field of fields) {
         if (!data[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
@@ -72,8 +79,11 @@ export function AccountSection({ session }: { session: AuthSession }) {
     queryFn: () => apiFetch<AdminUser>(`/api/user/${session.id}`),
   })
 
+  const requireCurrentPassword = changingPassword && !user?.autogenPassword
   const form = useForm<AccountValues>({
-    resolver: zodResolver(accountSchema(t, changingPassword)),
+    resolver: zodResolver(
+      accountSchema(t, changingPassword, requireCurrentPassword),
+    ),
     values: {
       name: user?.name ?? '',
       email: user?.email ?? '',
@@ -92,7 +102,9 @@ export function AccountSection({ session }: { session: AuthSession }) {
       }
       if (changingPassword) {
         body.password = values.password
-        body.currentPassword = values.currentPassword
+        if (requireCurrentPassword) {
+          body.currentPassword = values.currentPassword
+        }
       }
       await apiFetch<AdminUser>(`/api/user/${session.id}`, {
         method: 'PUT',
@@ -199,23 +211,27 @@ export function AccountSection({ session }: { session: AuthSession }) {
 
         {changingPassword ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField
-              control={form.control}
-              name="currentPassword"
-              render={({ field }) => (
-                <FormItem className="sm:col-span-2">
-                  <FormLabel>{t('personal.account.currentPassword')}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="password"
-                      autoComplete="current-password"
-                      {...field}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            {requireCurrentPassword && (
+              <FormField
+                control={form.control}
+                name="currentPassword"
+                render={({ field }) => (
+                  <FormItem className="sm:col-span-2">
+                    <FormLabel>
+                      {t('personal.account.currentPassword')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        autoComplete="current-password"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <FormField
               control={form.control}
               name="password"
